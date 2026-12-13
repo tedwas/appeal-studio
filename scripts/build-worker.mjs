@@ -1,0 +1,8 @@
+import {readFile,writeFile,mkdir,readdir} from 'node:fs/promises';
+import {resolve,relative,extname} from 'node:path';
+const root=resolve(import.meta.dirname,'..'),dist=resolve(root,'dist'),assets={};
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.txt':'text/plain; charset=utf-8'};
+async function walk(dir){for(const d of await readdir(dir,{withFileTypes:true})){if(d.name==='server'||d.name.startsWith('.'))continue;const p=resolve(dir,d.name);if(d.isDirectory())await walk(p);else assets['/'+relative(dist,p)]={body:(await readFile(p)).toString('base64'),type:types[extname(p)]||'application/octet-stream'}}}
+await walk(dist);const source=await readFile(resolve(root,'worker/photos.js'),'utf8');
+const worker=source+'\nconst assets='+JSON.stringify(assets)+';\nexport default {async fetch(request){const u=new URL(request.url);if(u.pathname.startsWith("/api/"))return photoAPI(request);if(!["GET","HEAD"].includes(request.method))return new Response("Method not allowed",{status:405});const a=assets[u.pathname==="/"?"/index.html":u.pathname];if(!a)return new Response("Not found",{status:404});const bytes=Uint8Array.from(atob(a.body),c=>c.charCodeAt(0));return new Response(request.method==="HEAD"?null:bytes,{headers:{"content-type":a.type,"cache-control":"no-cache","x-content-type-options":"nosniff"}})}};';
+await mkdir(resolve(dist,'server'),{recursive:true});await writeFile(resolve(dist,'server/index.js'),worker);console.log('Built Worker and '+Object.keys(assets).length+' embedded static assets.');

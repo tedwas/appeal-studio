@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {rank,totalBaths,weights} from './dist/engine.js';
+const p={living:2000,lot:6000,beds:4,full:2,half:1,saleYear:2024,assessment:1000000,water:'none',type:'detached',condition:'average'};
+const sale={address:'Test',price:900000,date:'2024-05-01',distance:1,transaction:'arm-length',living:2000,lot:6000,beds:4,raw:{dwelling:[{bathrooms:'3'}]}};
+let s=rank([sale],p)[0];assert.equal(s.score,100);assert.equal(s.coverage,70);assert.equal(s.breakdown.filter(x=>x.match!==null).length,4);assert.equal(s.earned,70);assert(s.missing.includes('water'));
+let partial=rank([{...sale,lot:''}],p)[0];assert.equal(partial.score,100);assert.equal(partial.coverage,50);
+let sparse=rank([{...sale,lot:'',beds:'',raw:{}}],p)[0];assert.equal(sparse.score,null);assert.equal(sparse.coverage,30);
+let mismatch=rank([{...sale,living:2400}],p)[0];assert.equal(mismatch.score,91);assert.equal(mismatch.breakdown.find(x=>x.key==='living').points,24);
+assert.equal(rank([sale],p,1)[0].score,rank([sale],p,5)[0].score);
+assert.equal(rank([{...sale,distance:4,price:2000000}],p,5)[0].score,100);
+assert.equal(totalBaths({full:'2',half:'1'}),3);assert.equal(totalBaths({raw:{dwelling:[{bathrooms:'3'}]}}),3);assert.equal(totalBaths({raw:{dwelling:[{bathrooms:'3'},{bathrooms:'3'}]}}),null);assert.equal(totalBaths({full:'2',half:'',totalBaths:3}),null);
+assert.equal(Object.values(weights).reduce((a,b)=>a+b,0),100);
+const full={...sale,water:'none',type:'detached',condition:'average'};assert.equal(rank([sale,full],p)[0].coverage,100);
+assert.equal(rank([{...sale,water:'frontage'}],p)[0].score,82);
+console.log('Known-field match, coverage, score withholding, bathroom mapping, breakdown and radius invariance checks passed.');

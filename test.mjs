@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {rank,csvParse,validateSale,median,validDate} from './dist/engine.js';
+const p={living:2000,lot:6000,beds:4,full:2,half:1,water:'none',type:'detached',condition:'average',saleYear:2024,assessment:1000000};
+const s={...p,address:'Test',price:900000,date:'2024-06-01',distance:0,transaction:'arm-length'};
+assert.equal(rank([s],p)[0].score,100);
+assert.equal(rank([{...s,price:2000000}],p)[0].score,100);
+assert.equal(rank([{...s,living:''}],p)[0].coverage,70);
+assert.equal(rank([{...s,transaction:'unknown'}],p)[0].eligible,false);
+assert.equal(rank([{...s,distance:''}],p)[0].eligible,false);
+assert.equal(rank([{...s,date:'2023-12-31'}],p)[0].eligible,false);
+assert.equal(rank([{...s,distance:2.1}],p,2)[0].eligible,false);
+assert.equal(rank([{...s,exclude:true}],p)[0].eligible,false);
+assert.equal(median([1,3,5,7]),4);assert.equal(median([]),null);
+assert.equal(csvParse('address,price,date\r\n"A, B",100,2024-01-01')[0].address,'A, B');
+assert.throws(()=>csvParse('address,price,date\n"unclosed,1,2024-01-01'));
+assert.throws(()=>validateSale({...s,price:-1}));assert.throws(()=>validateSale({...s,date:'2024-02-30'}));
+assert.equal(validDate('2024-02-29'),true);assert.equal(validDate('2023-02-29'),false);
+console.log('16 comparison, eligibility, date and import checks passed.');

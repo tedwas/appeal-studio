@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {normalizeSales,requestJSON,distance,coordinates,createClient} from './dist/pvsc.js';
+import {rank} from './dist/engine.js';
+const subject={aan:'00000001',lat:44.6327,lon:-63.594945};
+const row={aan:'00000002',address_num:'1',address_street:'TEST',sale_price:'500000',sale_date:'2024-01-02T00:00:00',parcels_in_sale:'1',y_coord:'44.633',x_coord:'-63.595'};
+const dw={aan:row.aan,square_foot_living_area:'1800',bedrooms:'3',bathrooms:'2',living_units:'1',grade:'Good'};
+const land={aan:row.aan,land_square_feet:'6000'};const ctx={year:2024,radius:2,sources:{sales:{name:'Sales',url:'https://www.thedatazone.ca/d/6a95-ppg4',updated:'2026-11-02'}},retrieved:'2026-11-28'};
+let r=normalizeSales([row,row,{...row,aan:'00000003',sale_price:'0'}],[dw],[land],subject,ctx);assert.equal(r.sales.length,1);assert.equal(r.omitted.length,2);assert.equal(r.sales[0].full,'');assert.equal(r.sales[0].condition,'');assert.equal(r.sales[0].transaction,'unknown');assert.equal(r.sales[0].flags.length,0);assert.equal(r.sales[0].living,'1800');assert.equal(r.sales[0].lot,'6000');assert.equal(distance(subject,subject),0);assert.throws(()=>coordinates({}));
+r=normalizeSales([{...row,parcels_in_sale:'2',sale_price:'1000'}],[dw,dw],[land],subject,ctx);assert.equal(r.sales[0].living,'');assert.equal(r.sales[0].flags.length,3);r.sales[0].transaction='arm-length';assert.equal(rank(r.sales,{saleYear:2024,assessment:600000},2)[0].eligible,false);
+await assert.rejects(requestJSON('https://example.test',async()=>new Response('',{status:429})),/limiting/);
+await assert.rejects(requestJSON('https://example.test',async()=>new Response('<html>error</html>',{status:200})),/unreadable/);
+await assert.rejects(requestJSON('https://example.test',async()=>{throw Error('timeout')}),/too long/);
+const urls=[];const c=createClient(async u=>{urls.push(String(u));return new Response('[]',{status:200})});assert.deepEqual(await c.search("1135 O'Brien St"),[]);assert(decodeURIComponent(urls[0]).includes("O''BRIEN"));await assert.rejects(c.search('Halifax'),/civic number/);
+const tooMany=createClient(async()=>new Response(JSON.stringify(Array(501).fill(row)),{status:200}));await assert.rejects(tooMany.sales(subject,2024,2),/More than 500/);
+console.log('PVSC normalization, conservative mapping, duplicate handling, flags, limits and error-handling checks passed.');

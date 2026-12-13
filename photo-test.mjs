@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {safeURL,propertyIdentity,extractListing,findListingPhoto,photoAPI} from './worker/photos.js';
+const identity={street:'101 Example Rd',city:'Halifax'},url='https://www.royallepage.ca/en/property/nova-scotia/halifax/101-example-road/fixture/';
+const html=`<script type="application/ld+json">${JSON.stringify({'@type':'RealEstateListing',name:'101 Example Road, Halifax',image:'https://rlp.jumplisting.com/photos/test.jpg',mainEntity:{address:{streetAddress:'101 Example Road',addressLocality:'Halifax',addressRegion:'NS'}}})}</script>`;
+assert.equal(extractListing(html,url,identity).imageURL,'https://rlp.jumplisting.com/photos/test.jpg');
+assert.throws(()=>extractListing(html,url,{...identity,street:'102 Example Rd'}),/matched exactly/);
+assert.throws(()=>extractListing(html,url,{...identity,city:'Dartmouth'}),/matched exactly/);
+assert.throws(()=>extractListing(html,url,{...identity,street:'101 Example Rd Unit 2'}),/matched exactly/);
+for(const u of ['http://127.0.0.1/a','https://www.royallepage.ca.evil.com/a','file:///etc/passwd','https://x:y@www.realtor.ca/','https://www.realtor.ca:444/a','https://web.archive.org/web/20240101000000/http://169.254.169.254/'])assert.throws(()=>safeURL(u));
+assert.equal(propertyIdentity({address:'101 EXAMPLE RD HALIFAX'}).city,'HALIFAX');
+const fixture=async u=>{if(u.includes('/wayback/available?'))return Response.json({archived_snapshots:{}});if(u===url)return new Response(html,{headers:{'content-type':'text/html'}});throw Error('Unexpected request '+u)};
+const direct=await findListingPhoto({address:'101 EXAMPLE RD HALIFAX',date:'2024-01-01',listingUrl:url},fixture);assert.equal(direct.status,'found');assert.equal(direct.archiveTimestamp,null);assert(direct.message.startsWith('Current'));assert(direct.imageProxy.startsWith('/api/photo-image?'));
+let calls=[];const archived=async u=>{calls.push(u);if(u.includes('/wayback/available?')){const image=new URL(u).searchParams.get('url').includes('jumplisting');return Response.json({archived_snapshots:{closest:{available:true,status:'200',timestamp:image?'20240302000000':'20240301000000',url:'https://web.archive.org/web/20240301000000/'+url}}})}return new Response(html,{headers:{'content-type':'text/html'}})};
+const old=await findListingPhoto({address:'101 EXAMPLE RD HALIFAX',date:'2024-01-01',listingUrl:url},archived);assert.equal(old.imageTimestamp,'20240302000000');assert.equal(old.archiveTimestamp,'20240301000000');assert(old.imageSource.includes('20240302000000id_'));
+const noImage=await findListingPhoto({address:'101 EXAMPLE RD HALIFAX',date:'2024-01-01',listingUrl:'https://web.archive.org/web/20240301000000/'+url},async u=>u.includes('/wayback/available?')?Response.json({archived_snapshots:{}}):new Response(html,{headers:{'content-type':'text/html'}}));assert.equal(noImage.status,'link-only');assert.equal(noImage.imageSource,null);
+const bad=await photoAPI(new Request('https://app.example/api/photo-image?url='+encodeURIComponent('http://localhost/private')));assert.equal(bad.status,422);
+const cross=await photoAPI(new Request('https://app.example/api/listing-photo',{method:'POST',headers:{origin:'https://evil.example'},body:'{}'}));assert.equal(cross.status,403);
+const svg=await photoAPI(new Request('https://app.example/api/photo-image?url='+encodeURIComponent('https://rlp.jumplisting.com/a.svg')),async()=>new Response('<svg></svg>',{headers:{'content-type':'image/svg+xml'}}));assert.equal(svg.status,422);
+const empty=await findListingPhoto({address:'999 EXAMPLE RD HALIFAX',date:'2024-01-01'},async()=>Response.json([]));assert.equal(empty.status,'unavailable');
+const worker=await import('data:text/javascript;base64,'+Buffer.from(await readFile('dist/server/index.js','utf8')).toString('base64'));const home=await worker.default.fetch(new Request('https://app.example/'));assert.equal(home.status,200);assert((await home.text()).includes('Appeal Studio'));const module=await worker.default.fetch(new Request('https://app.example/photos.js'));assert.equal(module.status,200);assert(module.headers.get('content-type').includes('javascript'));
+console.log('Photo matching, address/unit rejection, host/redirect guards, archive dates, missing images, API and Worker checks passed.');
+
